@@ -1,0 +1,7 @@
+[package]
+name = "battleship"
+type = "bin"
+authors = ["ZK Battleship"]
+compiler_version = "0.31.0"
+
+[dependencies]

@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZK Battleship — Provably Fair</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+        :root {
+            --bg: #020b18;
+            --deep: #010810;
+            --panel: #041526;
+            --border: #0a3a5c;
+            --accent: #00d4ff;
+            --accent2: #00ff9f;
+            --danger: #ff3c5a;
+            --hit: #ff3c5a;
+            --miss: #1a4a6a;
+            --ship: #00d4ff;
+            --text: #c8e8f8;
+            --dim: #4a7a9a;
+            --glow: 0 0 20px rgba(0,212,255,0.4);
+            --glow2: 0 0 20px rgba(0,255,159,0.4);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Share Tech Mono', monospace;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        body::after {
+            content: '';
+            position: fixed;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: 
+                radial-gradient(ellipse at 30% 20%, rgba(0,100,180,0.08) 0%, transparent 50%),
+                radial-gradient(ellipse at 70% 80%, rgba(0,212,255,0.05) 0%, transparent 50%);
+            pointer-events: none;
+            z-index: 0;
+            animation: drift 20s ease-in-out infinite alternate;
+        }
+
+        @keyframes drift {
+            from { transform: translate(0,0); }
+            to { transform: translate(30px, 20px); }
+        }
+
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            padding: 30px 0 20px;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 30px;
+        }
+
+        .title-zk {
+            font-family: 'Orbitron', monospace;
+            font-size: 11px;
+            letter-spacing: 6px;
+            color: var(--accent2);
+            text-transform: uppercase;
+            margin-bottom: 8px;
+            opacity: 0.8;
+        }
+
+        h1 {
+            font-family: 'Orbitron', monospace;
+            font-size: clamp(28px, 5vw, 52px);
+            font-weight: 900;
+            color: var(--accent);
+            text-shadow: var(--glow), 0 0 60px rgba(0,212,255,0.2);
+            letter-spacing: 4px;
+            line-height: 1;
+        }
+
+        .subtitle {
+            font-size: 11px;
+            color: var(--dim);
+            letter-spacing: 3px;
+            margin-top: 10px;
+        }
+
+        .phase-bar {
+            display: flex;
+            gap: 4px;
+            justify-content: center;
+            margin: 20px 0;
+        }
+
+        .phase-step {
+            padding: 6px 16px;
+            border: 1px solid var(--border);
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: var(--dim);
+            position: relative;
+            transition: all 0.3s;
+        }
+
+        .phase-step.active {
+            border-color: var(--accent);
+            color: var(--accent);
+            background: rgba(0,212,255,0.08);
+            box-shadow: var(--glow);
+        }
+
+        .phase-step.done {
+            border-color: var(--accent2);
+            color: var(--accent2);
+            background: rgba(0,255,159,0.05);
+        }
+
+        .game-layout {
+            display: grid;
+            grid-template-columns: 1fr 300px;
+            gap: 20px;
+        }
+
+        @media (max-width: 900px) {
+            .game-layout { grid-template-columns: 1fr; }
+        }
+
+        .boards-area {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .board-section {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            padding: 20px;
+            position: relative;
+        }
+
+        .board-section::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--accent), transparent);
+            opacity: 0.6;
+        }
+
+        .board-label {
+            font-family: 'Orbitron', monospace;
+            font-size: 10px;
+            letter-spacing: 3px;
+            color: var(--dim);
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .board-label span {
+            color: var(--accent);
+        }
+
+        .board-label .status-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--accent2);
+            box-shadow: var(--glow2);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        .board-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 36px);
+            grid-template-rows: repeat(10, 36px);
+            gap: 2px;
+        }
+
+        .cell {
+            width: 36px;
+            height: 36px;
+            border: 1px solid rgba(10,58,92,0.8);
+            cursor: pointer;
+            position: relative;
+            transition: all 0.15s;
+            background: rgba(4,21,38,0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .cell:hover {
+            border-color: var(--accent);
+            background: rgba(0,212,255,0.08);
+        }
+
+        .cell.ship {
+            background: rgba(0,212,255,0.15);
+            border-color: var(--ship);
+            box-shadow: inset 0 0 10px rgba(0,212,255,0.2);
+        }
+
+        .cell.ship::after {
+            content: '';
+            width: 12px;
+            height: 12px;
+            background: var(--accent);
+            border-radius: 1px;
+            box-shadow: 0 0 8px var(--accent);
+        }
+
+        .cell.hit {
+            background: rgba(255,60,90,0.2);
+            border-color: var(--hit);
+            cursor: default;
+        }
+
+        .cell.hit::after {
+            content: '✕';
+            color: var(--hit);
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 0 0 10px var(--hit);
+            animation: hitAnim 0.3s ease;
+        }
+
+        @keyframes hitAnim {
+            from { transform: scale(2); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .cell.miss {
+            background: rgba(26,74,106,0.4);
+            border-color: var(--miss);
+            cursor: default;
+        }
+
+        .cell.miss::after {
+            content: '·';
+            color: var(--dim);
+            font-size: 24px;
+        }
+
+        .cell.preview {
+            background: rgba(0,212,255,0.1);
+            border-color: rgba(0,212,255,0.5);
+        }
+
+        .cell.disabled { cursor: not-allowed; opacity: 0.5; }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            padding: 18px;
+            position: relative;
+        }
+
+        .panel::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--accent2), transparent);
+            opacity: 0.4;
+        }
+
+        .panel-title {
+            font-family: 'Orbitron', monospace;
+            font-size: 9px;
+            letter-spacing: 3px;
+            color: var(--accent2);
+            margin-bottom: 14px;
+            text-transform: uppercase;
+        }
+
+        .ship-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .ship-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 10px;
+            border: 1px solid var(--border);
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 11px;
+        }
+
+        .ship-item:hover:not(.placed) {
+            border-color: var(--accent);
+            background: rgba(0,212,255,0.06);
+        }
+
+        .ship-item.selected {
+            border-color: var(--accent);
+            background: rgba(0,212,255,0.12);
+            box-shadow: var(--glow);
+        }
+
+        .ship-item.placed {
+            border-color: var(--accent2);
+            opacity: 0.6;
+            cursor: default;
+        }
+
+        .ship-cells {
+            display: flex;
+            gap: 2px;
+        }
+
+        .ship-cell-preview {
+            width: 10px;
+            height: 10px;
+            background: var(--accent);
+            border-radius: 1px;
+        }
+
+        .ship-item.placed .ship-cell-preview {
+            background: var(--accent2);
+        }
+
+        .orient-btn {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 6px 12px;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 11px;
+            cursor: pointer;
+            letter-spacing: 2px;
+            transition: all 0.2s;
+            width: 100%;
+            margin-top: 10px;
+        }
+
+        .orient-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .btn {
+            background: transparent;
+            border: 1px solid var(--accent);
+            color: var(--accent);
+            padding: 12px 20px;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 12px;
+            cursor: pointer;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            width: 100%;
+            transition: all 0.2s;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: var(--accent);
+            transform: translateX(-100%);
+            transition: transform 0.2s;
+            z-index: 0;
+        }
+
+        .btn:hover::before { transform: translateX(0); }
+
+        .btn:hover { color: var(--bg); }
+
+        .btn span { position: relative; z-index: 1; }
+
+        .btn:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        .btn.success {
+            border-color: var(--accent2);
+            color: var(--accent2);
+        }
+
+        .btn.success::before { background: var(--accent2); }
+
+        .proof-log {
+            background: var(--deep);
+            border: 1px solid var(--border);
+            padding: 12px;
+            font-size: 10px;
+            color: var(--dim);
+            height: 150px;
+            overflow-y: auto;
+            font-family: 'Share Tech Mono', monospace;
+            line-height: 1.8;
+        }
+
+        .proof-log .log-line { margin-bottom: 2px; }
+
+        .proof-log .log-ok { color: var(--accent2); }
+
+        .proof-log .log-info { color: var(--accent); }
+
+        .proof-log .log-warn { color: #ffaa00; }
+
+        .proof-log .log-err { color: var(--danger); }
+
+        .stat-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .stat-box {
+            border: 1px solid var(--border);
+            padding: 10px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-family: 'Orbitron', monospace;
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--accent);
+            line-height: 1;
+        }
+
+        .stat-label {
+            font-size: 9px;
+            color: var(--dim);
+            letter-spacing: 2px;
+            margin-top: 4px;
+            text-transform: uppercase;
+        }
+
+        .alert {
+            padding: 12px 16px;
+            border-left: 3px solid var(--accent);
+            background: rgba(0,212,255,0.06);
+            font-size: 11px;
+            line-height: 1.6;
+            letter-spacing: 0.5px;
+        }
+
+        .alert.success {
+            border-color: var(--accent2);
+            background: rgba(0,255,159,0.06);
+            color: var(--accent2);
+        }
+
+        .alert.danger {
+            border-color: var(--danger);
+            background: rgba(255,60,90,0.06);
+            color: var(--danger);
+        }
+
+        .winner-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(2,11,24,0.95);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            text-align: center;
+        }
+
+        .winner-overlay.show { display: flex; }
+
+        .winner-title {
+            font-family: 'Orbitron', monospace;
+            font-size: clamp(36px, 8vw, 72px);
+            font-weight: 900;
+            animation: winnerPulse 1s infinite alternate;
+        }
+
+        .winner-title.victory { 
+            color: var(--accent2); 
+            text-shadow: var(--glow2); 
+        }
+
+        .winner-title.defeat { 
+            color: var(--danger); 
+            text-shadow: 0 0 30px rgba(255,60,90,0.5); 
+        }
+
+        @keyframes winnerPulse {
+            from { transform: scale(1); }
+            to { transform: scale(1.05); }
+        }
+
+        .winner-sub {
+            font-size: 12px;
+            letter-spacing: 4px;
+            color: var(--dim);
+            margin-top: 16px;
+            margin-bottom: 30px;
+        }
+
+        .commitment-display {
+            background: var(--deep);
+            border: 1px solid var(--border);
+            padding: 10px;
+            font-size: 9px;
+            color: var(--dim);
+            word-break: break-all;
+            line-height: 1.6;
+            letter-spacing: 0.5px;
+        }
+
+        .commitment-display .hash-value {
+            color: var(--accent2);
+            font-size: 8px;
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+
+        ::-webkit-scrollbar-track { background: var(--deep); }
+
+        ::-webkit-scrollbar-thumb { background: var(--border); }
+
+        .two-boards {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 800px) {
+            .two-boards { grid-template-columns: 1fr; }
+            .board-grid { grid-template-columns: repeat(10, 28px); grid-template-rows: repeat(10, 28px); }
+            .cell { width: 28px; height: 28px; }
+        }
+
+        .section-divider {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 16px 0;
+            opacity: 0.5;
+        }
+
+        .turn-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 14px;
+            border: 1px solid var(--border);
+            font-size: 11px;
+            letter-spacing: 2px;
+        }
+
+        .turn-indicator.your-turn {
+            border-color: var(--accent2);
+            color: var(--accent2);
+            background: rgba(0,255,159,0.05);
+        }
+
+        .turn-indicator.their-turn {
+            border-color: var(--dim);
+            color: var(--dim);
+        }
+
+        .blink { animation: blink 1s infinite; }
+
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+        .grid-wrapper {
+            display: flex;
+            gap: 4px;
+        }
+
+        .grid-labels-col {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            padding-top: 24px;
+        }
+
+        .grid-labels-row {
+            display: flex;
+            gap: 2px;
+            padding-left: 24px;
+        }
+
+        .grid-label {
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: var(--dim);
+            letter-spacing: 1px;
+        }
+    </style>
+  <script type="module" crossorigin src="/assets/index-T0zERT8S.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="title-zk">⬡ Zero-Knowledge Protocol</div>
+            <h1>BATTLESHIP</h1>
+            <div class="subtitle">PROVABLY FAIR · TRUSTLESS · ON STELLAR</div>
+            <button class="btn" id="wallet-btn" onclick="connectWallet()" style="margin-top: 20px; max-width: 300px; margin-left: auto; margin-right: auto; display: block;">
+                <span>🔗 CONNECT WALLET</span>
+            </button>
+            <div id="wallet-status" style="margin-top: 10px; font-size: 11px; color: var(--dim); letter-spacing: 2px;"></div>
+        </header>
+
+        <div class="phase-bar">
+            <div class="phase-step active" id="phase-1">01 PLACE SHIPS</div>
+            <div class="phase-step" id="phase-2">02 COMMIT</div>
+            <div class="phase-step" id="phase-3">03 BATTLE</div>
+            <div class="phase-step" id="phase-4">04 VERIFY</div>
+        </div>
+
+        <!-- SETUP VIEW -->
+        <div id="setup-view">
+            <div class="game-layout">
+                <div class="boards-area">
+                    <div class="board-section">
+                        <div class="board-label">
+                            <div class="status-dot"></div>
+                            YOUR FLEET — <span>PLACE YOUR SHIPS</span>
+                        </div>
+                        <div id="setup-board-wrapper"></div>
+                    </div>
+                    <div class="alert" id="setup-hint">
+                        Select a ship from the panel → click the grid to place it. Press R or click ROTATE to change orientation.
+                    </div>
+                </div>
+
+                <div class="sidebar">
+                    <div class="panel">
+                        <div class="panel-title">Fleet Roster</div>
+                        <div class="ship-list" id="ship-list"></div>
+                        <button class="orient-btn" onclick="toggleOrientation()">
+                            ⟳ ROTATE [ <span id="orient-label">HORIZONTAL</span> ]
+                        </button>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-title">ZK Commitment</div>
+                        <div style="font-size:10px; color:var(--dim); margin-bottom:10px; line-height:1.7;">
+                            Once placed, your board is hashed using <span style="color:var(--accent)">Poseidon</span> (ZK-friendly hash). The hash is stored on-chain. Your ship positions stay private.
+                        </div>
+                        <button class="btn success" id="commit-btn" onclick="commitBoard()" disabled>
+                            <span>GENERATE COMMITMENT</span>
+                        </button>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-title">Proof Log</div>
+                        <div class="proof-log" id="proof-log">
+                            <div class="log-line log-info">// ZK Battleship v1.0</div>
+                            <div class="log-line log-info">// Noir circuit loaded</div>
+                            <div class="log-line">// Awaiting board setup...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BATTLE VIEW -->
+        <div id="battle-view" style="display:none;">
+            <div class="game-layout">
+                <div class="boards-area">
+                    <div class="two-boards">
+                        <div class="board-section">
+                            <div class="board-label">
+                                <div class="status-dot"></div>
+                                ENEMY WATERS — <span>CLICK TO ATTACK</span>
+                            </div>
+                            <div id="enemy-board-wrapper"></div>
+                        </div>
+                        <div class="board-section">
+                            <div class="board-label">YOUR FLEET</div>
+                            <div id="my-board-wrapper"></div>
+                        </div>
+                    </div>
+
+                    <div id="turn-banner" class="turn-indicator your-turn">
+                        <span class="blink">▶</span> YOUR TURN — SELECT A TARGET
+                    </div>
+
+                    <div id="last-action-alert" class="alert" style="display:none;"></div>
+                </div>
+
+                <div class="sidebar">
+                    <div class="panel">
+                        <div class="panel-title">Battle Stats</div>
+                        <div class="stat-grid">
+                            <div class="stat-box">
+                                <div class="stat-value" id="stat-hits">0</div>
+                                <div class="stat-label">Hits</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-value" id="stat-misses">0</div>
+                                <div class="stat-label">Misses</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-value" id="stat-sunk">0</div>
+                                <div class="stat-label">Ships Sunk</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-value" id="stat-turns">0</div>
+                                <div class="stat-label">Turns</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-title">ZK Commitment</div>
+                        <div class="commitment-display" id="commitment-display">--</div>
+                        <hr class="section-divider">
+                        <div style="font-size:9px; color:var(--dim); line-height:1.7;">
+                            Each hit/miss response includes a <span style="color:var(--accent)">ZK proof</span> that the answer matches the committed board. Verified on-chain via BN254.
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-title">Proof Log</div>
+                        <div class="proof-log" id="battle-proof-log">
+                            <div class="log-line log-ok">✓ Board commitment stored</div>
+                            <div class="log-line log-ok">✓ Game initialized on Stellar</div>
+                            <div class="log-line log-info">// Awaiting first attack...</div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-title">Enemy Fleet Status</div>
+                        <div id="enemy-ship-status" class="ship-list"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Winner overlay -->
+    <div class="winner-overlay" id="winner-overlay">
+        <div class="winner-title" id="winner-title">VICTORY</div>
+        <div class="winner-sub" id="winner-sub">ALL ENEMY SHIPS DESTROYED — ZK VERIFIED</div>
+        <button class="btn" onclick="resetGame()"><span>PLAY AGAIN</span></button>
+    </div>
+
+</body>
+</html>
