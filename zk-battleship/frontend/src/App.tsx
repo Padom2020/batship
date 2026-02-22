@@ -1,7 +1,7 @@
 import { useState } from "react";
 import "./App.css";
 import { hashBoard, generateHitMissProof } from "./lib/zkProver";
-import { submitCommitment, verifyResponse } from "./lib/stellar";
+import { submitCommitment, verifyResponse, checkWin } from "./lib/stellar";
 import { useWallet } from "./hooks/useWallet";
 
 interface Ship {
@@ -37,6 +37,7 @@ export default function App() {
   // Game data
   const [commitment, setCommitment] = useState<string>("");
   const [salt, setSalt] = useState<bigint>(0n);
+  const [enemySalt] = useState<bigint>(() => BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER)));
   const [gameId, setGameId] = useState<string>("");
   const [myTurn, setMyTurn] = useState(true);
   const [stats, setStats] = useState({ hits: 0, misses: 0, sunk: 0, turns: 0 });
@@ -105,30 +106,41 @@ export default function App() {
     setLoading(true);
     try {
       log("// Generating salt...");
-      const randomSalt = BigInt(Math.random() * Number.MAX_SAFE_INTEGER);
+      const randomSalt = BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER));
       setSalt(randomSalt);
 
-      log("// Hashing board...");
+      log("// Hashing your board...");
       const boardCommitment = await hashBoard(myBoard, randomSalt);
       const commitmentHex = boardCommitment.toString(16);
       setCommitment(commitmentHex);
 
-      if (wallet.wallet) {
-        log("// Submitting to contract...");
+      // Generate the simulated enemy board now so we can hash it
+      const generatedEnemyBoard = buildEnemyBoard();
+      setEnemyBoard(generatedEnemyBoard);
+
+      if (wallet.wallet && wallet.address) {
+        log("// Hashing enemy (simulated) board...");
+        const enemyBoardCommitment = await hashBoard(generatedEnemyBoard, enemySalt);
+        const enemyCommitmentHex = enemyBoardCommitment.toString(16);
+
+        log("// Submitting both commitments to contract...");
+        // In demo mode we use the same address for both players since there's no real opponent.
+        // The contract only checks that player1 signed, so this is fine for a demo.
         const id = await submitCommitment(
           wallet.wallet,
           wallet.config,
+          wallet.address,
+          wallet.address, // simulated opponent — same address for demo
           commitmentHex,
-          randomSalt.toString()
+          enemyCommitmentHex
         );
         setGameId(id);
+        log(`✓ Game created on-chain: ${id}`);
       } else {
-        log("// Demo mode - no wallet connected");
+        log("// Demo mode - no wallet, skipping contract call");
         setGameId("demo_" + Date.now());
       }
 
-      // Generate enemy board
-      generateEnemyBoard();
       setPhase("battle");
       log("✓ Game started!");
     } catch (error) {
@@ -138,7 +150,7 @@ export default function App() {
     }
   };
 
-  const generateEnemyBoard = () => {
+  const buildEnemyBoard = (): number[] => {
     const board = Array(100).fill(0);
     for (const ship of SHIPS) {
       let placed = false;
@@ -166,7 +178,7 @@ export default function App() {
         }
       }
     }
-    setEnemyBoard(board);
+    return board;
   };
 
   const handleAttack = async (index: number) => {
@@ -195,7 +207,16 @@ export default function App() {
       });
 
       log("// Verifying proof on-chain...");
-      await verifyResponse(wallet.wallet, wallet.config, gameId, index, isHit ? 1 : 0, proof.proof);
+      // The defender (the player being attacked) is the current user in a real game.
+      // Here we pass wallet.address since the frontend simulates both sides.
+      await verifyResponse(
+        wallet.wallet,
+        wallet.config,
+        wallet.address!,
+        index,
+        isHit ? 1 : 0,
+        proof.proof
+      );
 
       if (isHit) {
         setStats((s) => ({ ...s, hits: s.hits + 1 }));
