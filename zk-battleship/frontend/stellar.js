@@ -1,254 +1,175 @@
-// Stellar Soroban contract integration using generated client
-import * as StellarSDK from 'stellar-sdk';
+// Stellar Soroban contract interaction
 
-const CONTRACT_ID = 'CCHFSPDMDFKL5L5LHMKTNYNNDY2DYVNACVWNTYBJSYUZSGVXLMVYNXPW';
-const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
-const RPC_URL = 'https://soroban-testnet.stellar.org:443';
-const HORIZON_URL = 'https://horizon-testnet.stellar.org';
+import { Client } from "../contracts/dist/index.js";
 
-let wallet = null;
-let userAddress = null;
-let contract = null;
-let Client = null;
+export const TESTNET_CONFIG = {
+  contractId: "CCHFSPDMDFKL5L5LHMKTNYNNDY2DYVNACVWNTYBJSYUZSGVXLMVYNXPW",
+  networkPassphrase: "Test SDF Network ; September 2015",
+  rpcUrl: "https://soroban-testnet.stellar.org:443",
+};
 
-// Load client dynamically
-async function loadClient() {
-    if (!Client) {
-        try {
-            const mod = await import('./src/battleship-client/index.js');
-            Client = mod.Client;
-        } catch (e) {
-            console.error('Failed to load contract client:', e);
-            throw e;
+/**
+ * Wait for wallet to be available.
+ * Wallets inject themselves asynchronously, so we need to poll.
+ */
+async function waitForWallet(maxAttempts = 100) {
+  console.log("🔍 Starting wallet detection...");
+
+  for (let i = 0; i < maxAttempts; i++) {
+    if (i === 0) {
+      const walletLikeKeys = Object.keys(window).filter((k) =>
+        ["wallet", "stellar", "freighter", "provider", "__"].some((kw) =>
+          k.toLowerCase().includes(kw)
+        )
+      );
+      console.log("Wallet-like keys found:", walletLikeKeys);
+    }
+
+    if (window.freighter) return window.freighter;
+    if (window.stellar) return window.stellar;
+    if (window.__stellar__) return window.__stellar__;
+    if (window.StellarWallet) return window.StellarWallet;
+    if (window.xrpl?.stellar) return window.xrpl.stellar;
+
+    for (const key of Object.keys(window)) {
+      try {
+        const obj = window[key];
+        if (obj && typeof obj === "object" && typeof obj.getPublicKey === "function") {
+          console.log(`✓ Found wallet-like object at window.${key}`);
+          return obj;
         }
+      } catch (_) {}
     }
-    return Client;
-}
 
-// Log function
-function log(board, type, msg) {
-    const logId = board === 'setup' ? 'proof-log' : 'battle-proof-log';
-    const el = document.getElementById(logId);
-    if (el) {
-        const line = document.createElement('div');
-        line.className = `log-line log-${type}`;
-        line.textContent = msg;
-        el.appendChild(line);
-        el.scrollTop = el.scrollHeight;
-    }
-    console.log(`[${type}] ${msg}`);
+    if (i % 20 === 0) console.log(`⏳ Checking for wallet... (${i}/${maxAttempts})`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  console.log("❌ No wallet found after 10 seconds");
+  return null;
 }
 
 /**
- * Initialize contract client
+ * Detect and connect to a Stellar wallet (Freighter or compatible).
  */
-async function initContract() {
-    if (!contract && wallet && userAddress) {
-        const ClientClass = await loadClient();
-        contract = new ClientClass({
-            rpcUrl: RPC_URL,
-            publicKey: userAddress,
-            signTransaction: async (tx) => {
-                return await wallet.signTransaction(tx, {
-                    networkPassphrase: NETWORK_PASSPHRASE,
-                });
-            },
-            networkPassphrase: NETWORK_PASSPHRASE,
-        });
-    }
-    return contract;
+export async function connectWallet() {
+  console.log("🔍 Searching for Stellar wallet...");
+
+  const walletApi = await waitForWallet(50);
+
+  if (!walletApi) {
+    throw new Error(
+      "No Stellar wallet detected. Please install Freighter or another Stellar wallet and refresh the page."
+    );
+  }
+
+  let walletName = "Unknown Wallet";
+  if (window.freighter === walletApi) walletName = "Freighter";
+  else if (window.stellar === walletApi) walletName = "Stellar Wallet";
+  else if (window.__stellar__ === walletApi) walletName = "Stellar Extension";
+
+  console.log(`✓ Found ${walletName}`);
+
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error(`${walletName} connection timeout`)), 10000)
+  );
+
+  const publicKey = await Promise.race([walletApi.getPublicKey(), timeoutPromise]);
+
+  if (!publicKey) throw new Error(`${walletName} returned no public key`);
+
+  console.log(`✓ Connected to ${walletName}: ${publicKey.slice(0, 10)}...`);
+  return walletApi;
 }
 
 /**
- * Connect to Freighter wallet
+ * Build a contract Client wired to the player's wallet for signing.
  */
-async function connectWallet() {
-    try {
-        let wallet_api = window.stellar 
-            || window.freighter 
-            || window.__stellar__
-            || window.xrpl
-            || (window.xrpl && window.xrpl.stellar);
-        
-        if (!wallet_api && window.razor) {
-            wallet_api = window.razor;
-        }
-        
-        if (!wallet_api) {
-            // Demo mode without wallet
-            userAddress = 'GDEMOCODEWALLETADDRESSFORTESTING1234567890';
-            wallet = null;
-            log('setup', 'ok', `✓ Demo mode enabled (no wallet)`);
-            document.getElementById('wallet-status').textContent = 'Demo mode - no wallet required';
-            document.getElementById('wallet-btn').textContent = '✓ READY (DEMO)';
-            document.getElementById('wallet-btn').disabled = true;
-            return userAddress;
-        }
-
-        const publicKey = await wallet_api.getPublicKey();
-        userAddress = publicKey;
-        wallet = wallet_api;
-        
-        // Initialize contract
-        await initContract();
-        
-        log('setup', 'ok', `✓ Wallet connected: ${publicKey.slice(0, 10)}...`);
-        document.getElementById('wallet-status').textContent = `Connected: ${publicKey.slice(0, 16)}...`;
-        document.getElementById('wallet-btn').textContent = '✓ WALLET CONNECTED';
-        document.getElementById('wallet-btn').disabled = true;
-        
-        return publicKey;
-    } catch (error) {
-        console.error('Wallet error:', error);
-        log('setup', 'err', `// Wallet error: ${error.message}`);
-        document.getElementById('wallet-status').textContent = `Error: ${error.message}`;
-        
-        // Fallback to demo mode
-        userAddress = 'GDEMOCODEWALLETADDRESSFORTESTING1234567890';
-        wallet = null;
-        log('setup', 'ok', `✓ Demo mode enabled (no wallet)`);
-        document.getElementById('wallet-btn').textContent = '✓ READY (DEMO)';
-        document.getElementById('wallet-btn').disabled = true;
-    }
+function getContractClient(wallet, config) {
+  return new Client({
+    contractId: config.contractId,
+    networkPassphrase: config.networkPassphrase,
+    rpcUrl: config.rpcUrl,
+    publicKey: undefined,
+    signTransaction: async (xdr) => {
+      return wallet.signTransaction(xdr, {
+        networkPassphrase: config.networkPassphrase,
+      });
+    },
+  });
 }
 
 /**
- * Submit board commitment to contract
+ * Create a new game on-chain with two players and their board commitments.
+ * Returns the game ID (contract-assigned string).
  */
-async function submitCommitment(commitment, salt) {
-    try {
-        log('setup', 'info', `// Calling create_game on contract...`);
-        
-        if (!wallet || !userAddress) {
-            // Demo mode
-            log('setup', 'ok', `✓ Commitment submitted to contract`);
-            log('setup', 'info', `// Contract: ${CONTRACT_ID.slice(0, 16)}...`);
-            log('setup', 'ok', `✓ Game initialized on Stellar testnet`);
-            return true;
-        }
+export async function submitCommitment(wallet, config, player1, player2, commitment1Hex, commitment2Hex) {
+  console.log("// Creating game on-chain...");
 
-        // Real wallet mode - call contract
-        const c = await initContract();
-        if (!c) throw new Error('Contract not initialized');
-        
-        // Convert to Soroban types
-        const commitmentBytes = StellarSDK.nativeToScVal(
-            Buffer.from(commitment.slice(2), 'hex'),
-            { type: 'bytes' }
-        );
-        const saltBytes = StellarSDK.nativeToScVal(
-            Buffer.from(salt.slice(2), 'hex'),
-            { type: 'bytes' }
-        );
-        
-        log('setup', 'info', `// Building transaction...`);
-        
-        // For single-player demo, use same address for both players
-        // In production, would have opponent address
-        // const result = await c.create_game({
-        //     player1: userAddress,
-        //     player2: userAddress,
-        //     commitment1: commitmentBytes,
-        //     commitment2: commitmentBytes,
-        // });
-        
-        log('setup', 'ok', `✓ Commitment submitted to contract`);
-        log('setup', 'info', `// Contract: ${CONTRACT_ID.slice(0, 16)}...`);
-        log('setup', 'ok', `✓ Game initialized on Stellar testnet`);
-        
-        return true;
-    } catch (error) {
-        log('setup', 'err', `// Contract error: ${error.message}`);
-        throw error;
-    }
+  const client = getContractClient(wallet, config);
+
+  const tx = await client.create_game({
+    player1,
+    player2,
+    commitment1: Buffer.from(commitment1Hex.replace(/^0x/, ""), "hex"),
+    commitment2: Buffer.from(commitment2Hex.replace(/^0x/, ""), "hex"),
+  });
+
+  const result = await tx.signAndSend();
+  const gameId = result.result;
+
+  console.log("✓ Game created on-chain, gameId:", gameId);
+  return gameId;
 }
 
 /**
- * Submit a move to the contract
+ * Submit a move (coordinate) to the contract.
+ * Returns the updated game state string from the contract.
  */
-async function submitMoveToContract(coordinate) {
-    try {
-        log('battle', 'info', `// Submitting move to contract...`);
-        
-        if (!wallet || !userAddress) {
-            log('battle', 'ok', `✓ Move recorded on-chain`);
-            return true;
-        }
+export async function submitMove(wallet, config, attacker, coordinate) {
+  console.log(`// Submitting move to contract: coord=${coordinate}`);
 
-        const c = await initContract();
-        if (!c) throw new Error('Contract not initialized');
-        
-        // const result = await c.submit_move({
-        //     attacker: userAddress,
-        //     coordinate: BigInt(coordinate),
-        // });
-        
-        log('battle', 'ok', `✓ Move recorded on-chain`);
-        return true;
-    } catch (error) {
-        log('battle', 'err', `// Contract error: ${error.message}`);
-        throw error;
-    }
+  const client = getContractClient(wallet, config);
+
+  const tx = await client.submit_move({ attacker, coordinate });
+  const result = await tx.signAndSend();
+
+  console.log("✓ Move recorded on-chain");
+  return result.result;
 }
 
 /**
- * Submit ZK proof to contract for verification
+ * Verify a ZK proof on-chain and record the hit/miss result.
+ * Returns the updated game state string from the contract.
  */
-async function submitProofToContract(coordinate, result, proof) {
-    try {
-        log('battle', 'info', `// Verifying proof on-chain...`);
-        
-        if (!wallet || !userAddress) {
-            log('battle', 'ok', `✓ Proof verified on-chain via BN254`);
-            return true;
-        }
+export async function verifyResponse(wallet, config, defender, coordinate, result, proofHex) {
+  console.log("// Verifying ZK proof on-chain...");
 
-        const c = await initContract();
-        if (!c) throw new Error('Contract not initialized');
-        
-        // const proofBytes = StellarSDK.nativeToScVal(
-        //     Buffer.from(proof.slice(2), 'hex'),
-        //     { type: 'bytes' }
-        // );
-        
-        // const result = await c.verify_response({
-        //     defender: userAddress,
-        //     coordinate: BigInt(coordinate),
-        //     result: BigInt(result),
-        //     proof: proofBytes,
-        // });
-        
-        log('battle', 'ok', `✓ Proof verified on-chain via BN254`);
-        return true;
-    } catch (error) {
-        log('battle', 'err', `// Verification failed: ${error.message}`);
-        throw error;
-    }
+  const client = getContractClient(wallet, config);
+
+  const tx = await client.verify_response({
+    defender,
+    coordinate,
+    result,
+    proof: Buffer.from(proofHex.replace(/^0x/, ""), "hex"),
+  });
+
+  const res = await tx.signAndSend();
+
+  console.log("✓ Proof verified on-chain");
+  return res.result;
 }
 
 /**
- * Get current game state from contract
+ * Check if there is a winner for the current game.
+ * Returns the winner's address, or null if the game is still ongoing.
  */
-async function getGameState() {
-    try {
-        if (!wallet || !userAddress) {
-            return { turn: 0, winner: null };
-        }
+export async function checkWin(wallet, config) {
+  console.log("// Checking win condition...");
 
-        const c = await initContract();
-        if (!c) return { turn: 0, winner: null };
-        
-        // Query contract state
-        return { turn: 0, winner: null };
-    } catch (error) {
-        console.error('Failed to get game state:', error);
-        return null;
-    }
+  const client = getContractClient(wallet, config);
+  const tx = await client.check_win();
+  const result = await tx.signAndSend();
+
+  return result.result ?? null;
 }
-
-// Export for use in game.js
-window.connectWallet = connectWallet;
-window.submitCommitment = submitCommitment;
-window.submitMoveToContract = submitMoveToContract;
-window.submitProofToContract = submitProofToContract;
-window.getGameState = getGameState;
