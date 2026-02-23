@@ -1,8 +1,9 @@
 import { useState } from "react";
 import "./App.css";
 import { hashBoard, generateHitMissProof } from "./lib/zkProver";
-import { submitCommitment, verifyResponse, checkWin } from "./lib/stellar";
 import { useWallet } from "./hooks/useWallet";
+import { getContractService } from "./lib/soroban";
+import { ContractError } from "./lib/errors";
 
 interface Ship {
   id: number;
@@ -118,24 +119,33 @@ export default function App() {
       const generatedEnemyBoard = buildEnemyBoard();
       setEnemyBoard(generatedEnemyBoard);
 
-      if (wallet.wallet && wallet.address) {
+      if (wallet.address) {
         log("// Hashing enemy (simulated) board...");
         const enemyBoardCommitment = await hashBoard(generatedEnemyBoard, enemySalt);
         const enemyCommitmentHex = enemyBoardCommitment.toString(16);
 
         log("// Submitting both commitments to contract...");
-        // In demo mode we use the same address for both players since there's no real opponent.
-        // The contract only checks that player1 signed, so this is fine for a demo.
-        const id = await submitCommitment(
-          wallet.wallet,
-          wallet.config,
-          wallet.address,
-          wallet.address, // simulated opponent — same address for demo
-          commitmentHex,
-          enemyCommitmentHex
-        );
-        setGameId(id);
-        log(`✓ Game created on-chain: ${id}`);
+        try {
+          const contractService = getContractService();
+          const response = await contractService.createGame(
+            wallet.address,
+            wallet.address,
+            commitmentHex,
+            enemyCommitmentHex
+          );
+          
+          setGameId(response.gameId);
+          log(`✓ Game created on-chain: ${response.gameId}`);
+          log(`📝 Transaction: ${response.txHash.slice(0, 16)}...`);
+        } catch (error) {
+          if (error instanceof ContractError) {
+            log(`✗ Contract error: ${error.message}`);
+          } else {
+            log(`✗ Error: ${error instanceof Error ? error.message : "Unknown error"}`);
+          }
+          setLoading(false);
+          return;
+        }
       } else {
         log("// Demo mode - no wallet, skipping contract call");
         setGameId("demo_" + Date.now());
@@ -183,7 +193,7 @@ export default function App() {
 
   const handleAttack = async (index: number) => {
     if (!myTurn || enemyHits[index] !== null || phase !== "battle") return;
-    if (!wallet.wallet) return;
+    if (!wallet.address) return;
 
     setMyTurn(false);
     setLoading(true);
@@ -206,17 +216,45 @@ export default function App() {
         result: isHit ? 1 : 0,
       });
 
-      log("// Verifying proof on-chain...");
-      // The defender (the player being attacked) is the current user in a real game.
-      // Here we pass wallet.address since the frontend simulates both sides.
-      await verifyResponse(
-        wallet.wallet,
-        wallet.config,
-        wallet.address!,
-        index,
-        isHit ? 1 : 0,
-        proof.proof
-      );
+      log("// Submitting move to contract...");
+      try {
+        const contractService = getContractService();
+        
+        // Submit move to contract
+        const moveResponse = await contractService.submitMove(
+          gameId,
+          wallet.address,
+          index
+        );
+        log(`✓ Move submitted: ${moveResponse.moveId}`);
+        log(`📝 Transaction: ${moveResponse.txHash.slice(0, 16)}...`);
+
+        log("// Verifying proof on-chain...");
+        // Verify the response with proof
+        const verifyResponse = await contractService.verifyResponse(
+          gameId,
+          wallet.address,
+          index,
+          isHit ? 1 : 0,
+          proof.proof
+        );
+
+        if (verifyResponse.verified) {
+          log(`✓ Proof verified on-chain`);
+          log(`📝 Transaction: ${verifyResponse.txHash.slice(0, 16)}...`);
+        } else {
+          log(`✗ Proof verification failed`);
+        }
+      } catch (error) {
+        if (error instanceof ContractError) {
+          log(`✗ Contract error: ${error.message}`);
+        } else {
+          log(`✗ Error: ${error instanceof Error ? error.message : "Unknown error"}`);
+        }
+        setLoading(false);
+        setMyTurn(true);
+        return;
+      }
 
       if (isHit) {
         setStats((s) => ({ ...s, hits: s.hits + 1 }));
@@ -294,14 +332,9 @@ export default function App() {
           onClick={handleWalletConnect}
           disabled={!!wallet.address || wallet.loading}
         >
-          {wallet.loading ? "⏳ CONNECTING..." : wallet.address ? `✓ ${wallet.address.slice(0, 10)}...` : wallet.isWalletAvailable ? "🔗 CONNECT WALLET" : "⚠️ NO WALLET DETECTED"}
+          {wallet.loading ? "⏳ CONNECTING..." : wallet.address ? `✓ ${wallet.address.slice(0, 10)}...` : wallet.isWalletAvailable ? "🔗 CONNECT FREIGHTER" : "⚠️ FREIGHTER NOT DETECTED"}
         </button>
         {wallet.error && <p className="error">{wallet.error}</p>}
-        {!wallet.isWalletAvailable && !wallet.address && (
-          <p className="error" style={{ marginTop: "8px", fontSize: "10px" }}>
-            Please install Freighter or another Stellar wallet extension
-          </p>
-        )}
       </header>
 
       <div className="container">

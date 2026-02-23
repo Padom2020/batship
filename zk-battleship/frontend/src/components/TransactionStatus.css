@@ -1,0 +1,281 @@
+/* TransactionStatus Component Styles */
+
+.transaction-status-container {
+  width: 100%;
+}
+
+.transaction-status {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 16px;
+  position: relative;
+  border-radius: 2px;
+}
+
+.transaction-status::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.6;
+}
+
+/* Status-specific border colors */
+.transaction-status.status-pending {
+  border-left: 3px solid var(--accent);
+}
+
+.transaction-status.status-confirmed {
+  border-left: 3px solid var(--accent2);
+}
+
+.transaction-status.status-failed {
+  border-left: 3px solid var(--danger);
+}
+
+.transaction-status.status-unknown {
+  border-left: 3px solid var(--dim);
+}
+
+/* Header */
+.tx-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  gap: 12px;
+}
+
+.tx-header h3 {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--text);
+  text-transform: uppercase;
+  margin: 0;
+}
+
+/* Status Badge */
+.tx-status-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tx-status-badge.status-pending {
+  color: var(--accent);
+  background: rgba(0, 212, 255, 0.08);
+  border-color: var(--accent);
+  animation: pulse-pending 1.5s infinite;
+}
+
+.tx-status-badge.status-confirmed {
+  color: var(--accent2);
+  background: rgba(0, 255, 159, 0.08);
+  border-color: var(--accent2);
+}
+
+.tx-status-badge.status-failed {
+  color: var(--danger);
+  background: rgba(255, 60, 90, 0.08);
+  border-color: var(--danger);
+}
+
+.tx-status-badge.status-unknown {
+  color: var(--dim);
+  background: rgba(74, 122, 154, 0.08);
+  border-color: var(--dim);
+}
+
+.status-icon {
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.status-label {
+  font-weight: bold;
+}
+
+/* Pulse animation for pending status */
+@keyframes pulse-pending {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+/* Transaction Hash Section */
+.tx-hash-section {
+  margin-bottom: 12px;
+}
+
+.tx-hash-label {
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.tx-hash-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(4, 21, 38, 0.6);
+  border: 1px solid var(--border);
+  padding: 8px;
+  border-radius: 2px;
+}
+
+.tx-hash-value {
+  flex: 1;
+  font-family: "Share Tech Mono", monospace;
+  font-size: 10px;
+  color: var(--accent);
+  word-break: break-all;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.tx-link-button {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s;
+  border-radius: 2px;
+}
+
+.tx-link-button:hover {
+  border-color: var(--accent);
+  background: rgba(0, 212, 255, 0.1);
+  box-shadow: 0 0 10px rgba(0, 212, 255, 0.2);
+}
+
+/* Error Section */
+.tx-error-section {
+  margin-bottom: 12px;
+  padding: 10px;
+  background: rgba(255, 60, 90, 0.08);
+  border: 1px solid rgba(255, 60, 90, 0.3);
+  border-radius: 2px;
+}
+
+.tx-error-label {
+  font-size: 9px;
+  color: var(--danger);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.tx-error-message {
+  font-size: 10px;
+  color: var(--danger);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+/* Result Section */
+.tx-result-section {
+  margin-bottom: 12px;
+  padding: 10px;
+  background: rgba(0, 255, 159, 0.08);
+  border: 1px solid rgba(0, 255, 159, 0.3);
+  border-radius: 2px;
+}
+
+.tx-result-label {
+  font-size: 9px;
+  color: var(--accent2);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.tx-result-value {
+  font-family: "Share Tech Mono", monospace;
+  font-size: 9px;
+  color: var(--accent2);
+  line-height: 1.5;
+  word-break: break-word;
+  max-height: 100px;
+  overflow-y: auto;
+}
+
+/* Timestamp */
+.tx-timestamp {
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 1px;
+  margin-bottom: 12px;
+  text-align: right;
+}
+
+/* Retry Button */
+.btn-retry {
+  width: 100%;
+  background: transparent;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  padding: 10px 16px;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  transition: all 0.2s;
+  border-radius: 2px;
+}
+
+.btn-retry:hover:not(:disabled) {
+  background: rgba(255, 60, 90, 0.1);
+  box-shadow: 0 0 15px rgba(255, 60, 90, 0.3);
+}
+
+.btn-retry:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Responsive adjustments */
+@media (max-width: 600px) {
+  .tx-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .tx-status-badge {
+    align-self: flex-start;
+  }
+
+  .tx-hash-display {
+    flex-direction: column;
+  }
+
+  .tx-link-button {
+    width: 100%;
+  }
+}

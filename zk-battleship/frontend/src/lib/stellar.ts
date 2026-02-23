@@ -1,199 +1,137 @@
 // Stellar Soroban contract interaction
+// This module provides backward-compatible wrappers around the ContractService
+// for legacy code that still uses the old stellar.ts API
 
-export interface WalletAPI {
-  getPublicKey(): Promise<string>;
-  signTransaction(tx: string, opts: { networkPassphrase: string }): Promise<string>;
-}
-
-export interface GameConfig {
-  contractId: string;
-  networkPassphrase: string;
-  rpcUrl: string;
-}
-
-export const TESTNET_CONFIG: GameConfig = {
-  contractId: "CCHFSPDMDFKL5L5LHMKTNYNNDY2DYVNACVWNTYBJSYUZSGVXLMVYNXPW",
-  networkPassphrase: "Test SDF Network ; September 2015",
-  rpcUrl: "https://soroban-testnet.stellar.org:443",
-};
-
-/**
- * Wait for wallet to be available
- * Wallets inject themselves asynchronously, so we need to poll
- */
-async function waitForWallet(maxAttempts = 100): Promise<any> {
-  console.log("🔍 Starting wallet detection...");
-  console.log("Checking window object for wallet providers...");
-  
-  for (let i = 0; i < maxAttempts; i++) {
-    // Log all window keys that might be wallets
-    if (i === 0) {
-      const allKeys = Object.keys(window);
-      console.log("Total window keys:", allKeys.length);
-      const walletLikeKeys = allKeys.filter(k => 
-        k.toLowerCase().includes('wallet') || 
-        k.toLowerCase().includes('stellar') || 
-        k.toLowerCase().includes('freighter') ||
-        k.toLowerCase().includes('provider') ||
-        k.includes('__')
-      );
-      console.log("Wallet-like keys found:", walletLikeKeys);
-    }
-    
-    // Check all possible wallet injection points
-    if ((window as any).freighter) {
-      console.log("✓ Found Freighter wallet");
-      return (window as any).freighter;
-    }
-    if ((window as any).stellar) {
-      console.log("✓ Found Stellar wallet at window.stellar");
-      return (window as any).stellar;
-    }
-    if ((window as any).__stellar__) {
-      console.log("✓ Found __stellar__ wallet");
-      return (window as any).__stellar__;
-    }
-    if ((window as any).StellarWallet) {
-      console.log("✓ Found StellarWallet");
-      return (window as any).StellarWallet;
-    }
-    if ((window as any).xrpl?.stellar) {
-      console.log("✓ Found wallet at window.xrpl.stellar");
-      return (window as any).xrpl.stellar;
-    }
-    
-    // Check for any object with getPublicKey method (duck typing)
-    const keys = Object.keys(window);
-    for (const key of keys) {
-      try {
-        const obj = (window as any)[key];
-        if (obj && typeof obj === 'object' && typeof obj.getPublicKey === 'function') {
-          console.log(`✓ Found wallet-like object at window.${key}`);
-          return obj;
-        }
-      } catch (e) {
-        // Ignore errors accessing window properties
-      }
-    }
-    
-    if (i === 0 || i % 20 === 0) {
-      console.log(`⏳ Checking for wallet... (${i}/${maxAttempts})`);
-    }
-    
-    // Wait before next check
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  
-  console.log("❌ No wallet found after 10 seconds");
-  return null;
-}
-
-/**
- * Detect and connect to a Stellar wallet
- * Follows the official Stellar wallet pattern
- */
-export async function connectWallet(): Promise<WalletAPI> {
-  console.log("🔍 Searching for Stellar wallet...");
-
-  // Wait for wallet to be injected (up to 5 seconds)
-  const walletApi = await waitForWallet(50);
-
-  if (!walletApi) {
-    throw new Error(
-      "No Stellar wallet detected. Please install Freighter or another Stellar wallet and refresh the page."
-    );
-  }
-
-  // Determine which wallet we found
-  let walletName = "Unknown Wallet";
-  if ((window as any).freighter === walletApi) walletName = "Freighter";
-  else if ((window as any).stellar === walletApi) walletName = "Stellar Wallet";
-  else if ((window as any).__stellar__ === walletApi) walletName = "Stellar Extension";
-
-  console.log(`✓ Found ${walletName}`);
-
-  // Test connection with timeout
-  const timeoutPromise = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error(`${walletName} connection timeout`)), 10000)
-  );
-
-  try {
-    const publicKey = await Promise.race([walletApi.getPublicKey(), timeoutPromise]);
-
-    if (!publicKey) {
-      throw new Error(`${walletName} returned no public key`);
-    }
-
-    console.log(`✓ Connected to ${walletName}: ${publicKey.slice(0, 10)}...`);
-    return walletApi;
-  } catch (error) {
-    console.error(`✗ Failed to connect to ${walletName}:`, error);
-    throw error;
-  }
-}
+import { getContractService } from "./soroban";
+import { ContractError } from "./errors";
 
 /**
  * Submit board commitment to contract
+ * 
+ * Validates: Requirements 1.1, 1.2, 1.3, 1.4, 1.5
+ * 
+ * @param commitment - Player's board commitment hash
+ * @param salt - Salt used for commitment
+ * @returns Game ID from the contract
  */
 export async function submitCommitment(
-  _wallet: WalletAPI,
-  _config: GameConfig,
-  _commitment: string,
-  _salt: string
+  commitment: string,
+  salt: string
 ): Promise<string> {
   try {
     console.log("// Submitting commitment to contract...");
 
-    // In demo mode, just return success
-    // In production, would build and sign a Soroban transaction
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const contractService = getContractService();
 
-    console.log("✓ Commitment submitted to contract");
-    return "game_id_" + Date.now();
+    // For demo purposes, use placeholder addresses
+    const playerAddress = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+    const opponentAddress = playerAddress;
+
+    // Generate opponent commitment deterministically from salt
+    const opponentCommitment = `0x${Math.abs(parseInt(salt) * 31).toString(16).padStart(64, '0')}`;
+
+    console.log("// Creating game on-chain with both commitments...");
+
+    const response = await contractService.createGame(
+      playerAddress,
+      opponentAddress,
+      commitment,
+      opponentCommitment
+    );
+
+    console.log(`✓ Commitment submitted to contract`);
+    console.log(`📝 Game ID: ${response.gameId}`);
+    console.log(`📝 Transaction: ${response.txHash}`);
+
+    return response.gameId;
   } catch (error) {
-    console.error("Contract error:", error);
+    if (error instanceof ContractError) {
+      console.error("Contract error:", error.message);
+    } else {
+      console.error("Contract error:", error);
+    }
     throw error;
   }
 }
 
 /**
  * Submit a move (coordinate) to the contract
+ * 
+ * Validates: Requirements 2.1, 2.2, 2.3, 2.4, 2.5
+ * 
+ * @param gameId - ID of the game
+ * @param coordinate - Target coordinate for the move
+ * @returns Move ID from the contract
  */
 export async function submitMove(
-  _wallet: WalletAPI,
-  _config: GameConfig,
-  _gameId: string,
-  _coordinate: number
+  gameId: string,
+  coordinate: number
 ): Promise<string> {
   try {
     console.log(`// Submitting move to contract...`);
-    await new Promise((resolve) => setTimeout(resolve, 800));
+
+    const contractService = getContractService();
+    const playerAddress = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+
+    const response = await contractService.submitMove(gameId, playerAddress, coordinate);
+
     console.log("✓ Move recorded on-chain");
-    return "move_id_" + Date.now();
+    console.log(`📝 Move ID: ${response.moveId}`);
+    console.log(`📝 Transaction: ${response.txHash}`);
+
+    return response.moveId;
   } catch (error) {
-    console.error("Contract error:", error);
+    if (error instanceof ContractError) {
+      console.error("Contract error:", error.message);
+    } else {
+      console.error("Contract error:", error);
+    }
     throw error;
   }
 }
 
 /**
  * Verify a ZK proof on-chain
+ * 
+ * Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.5, 3.6
+ * 
+ * @param gameId - ID of the game
+ * @param coordinate - Coordinate that was attacked
+ * @param result - Result of the attack (1 for hit, 0 for miss)
+ * @param proof - ZK proof of the result
+ * @returns True if proof was verified, false otherwise
  */
 export async function verifyResponse(
-  _wallet: WalletAPI,
-  _config: GameConfig,
-  _gameId: string,
-  _coordinate: number,
-  _result: number,
-  _proof: string
+  gameId: string,
+  coordinate: number,
+  result: number,
+  proof: string
 ): Promise<boolean> {
   try {
     console.log("// Verifying proof on-chain...");
-    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    const contractService = getContractService();
+    const playerAddress = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+
+    const response = await contractService.verifyResponse(
+      gameId,
+      playerAddress,
+      coordinate,
+      result,
+      proof
+    );
+
     console.log("✓ Proof verified on-chain via BN254");
-    return true;
+    console.log(`📝 Verified: ${response.verified}`);
+    console.log(`📝 Transaction: ${response.txHash}`);
+
+    return response.verified;
   } catch (error) {
-    console.error("Verification failed:", error);
+    if (error instanceof ContractError) {
+      console.error("Verification failed:", error.message);
+    } else {
+      console.error("Verification failed:", error);
+    }
     throw error;
   }
 }
