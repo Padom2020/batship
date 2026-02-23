@@ -25,6 +25,14 @@ import {
  */
 export interface ITransactionBuilder {
   /**
+   * Prepare a transaction with simulation results
+   */
+  prepareTransactionWithSimulation(
+    transactionEnvelope: string,
+    simulationResult: any
+  ): Promise<string>;
+
+  /**
    * Build a create_game transaction
    */
   buildCreateGameTx(
@@ -75,6 +83,79 @@ export class TransactionBuilder implements ITransactionBuilder {
       this.horizonClient = new Horizon.Server(this.config.horizonUrl);
     } catch (error) {
       console.warn("Failed to initialize Horizon client:", error);
+    }
+  }
+
+  /**
+   * Prepare a transaction with simulation results
+   * Adds resource footprint and updates fees based on simulation
+   */
+  async prepareTransactionWithSimulation(
+    transactionEnvelope: string,
+    simulationResult: any
+  ): Promise<string> {
+    try {
+      console.log('⚙️ [TransactionBuilder] Preparing transaction with simulation...');
+      console.log('📊 [TransactionBuilder] Simulation result:', simulationResult);
+      
+      // Import necessary stellar-sdk functions
+      const StellarSDK = await import('stellar-sdk');
+      
+      // Parse the transaction
+      const parsedTx = StellarSDK.TransactionBuilder.fromXDR(
+        transactionEnvelope, 
+        this.config.networkPassphrase
+      );
+      
+      // Ensure it's a regular transaction, not a fee bump
+      if (!(parsedTx instanceof StellarSDK.Transaction)) {
+        throw new Error('Expected a regular transaction, got fee bump transaction');
+      }
+      
+      const transaction = parsedTx;
+      
+      // Check if simulation was successful
+      if (!simulationResult) {
+        throw new Error('No simulation result provided');
+      }
+      
+      if (simulationResult.error) {
+        throw new Error(`Simulation failed: ${simulationResult.error}`);
+      }
+
+      // Build Soroban data from simulation result
+      let sorobanData = undefined;
+      if (simulationResult.transactionData) {
+        sorobanData = new StellarSDK.SorobanDataBuilder(simulationResult.transactionData).build();
+      }
+
+      // Calculate minimum resource fee
+      const minResourceFee = simulationResult.minResourceFee || '0';
+      
+      // Get the auth from simulation if available
+      const auth = simulationResult.results?.[0]?.auth || [];
+      console.log('🔐 [TransactionBuilder] Auth from simulation:', auth);
+      
+      // Clone and update the transaction
+      const txBuilder = StellarSDK.TransactionBuilder.cloneFrom(transaction, {
+        fee: (BigInt(transaction.fee) + BigInt(minResourceFee)).toString(),
+        sorobanData,
+        networkPassphrase: this.config.networkPassphrase,
+      });
+
+      // Build the updated transaction
+      const preparedTx = txBuilder.build();
+      
+      console.log('✅ [TransactionBuilder] Transaction prepared with simulation data');
+      
+      return preparedTx.toEnvelope().toXDR('base64');
+    } catch (error) {
+      console.error('❌ [TransactionBuilder] Failed to prepare transaction:', error);
+      throw createContractError(
+        ContractErrorType.TRANSACTION_BUILD_FAILED,
+        error,
+        "Failed to prepare transaction with simulation results"
+      );
     }
   }
 
@@ -159,13 +240,21 @@ export class TransactionBuilder implements ITransactionBuilder {
       // Build the contract invocation
       const contract = new Contract(this.config.contractId);
 
+      // Convert hex string commitments to Bytes
+      // Remove '0x' prefix if present and convert to Buffer
+      const commitment1Hex = params.commitment1.replace(/^0x/, '');
+      const commitment2Hex = params.commitment2.replace(/^0x/, '');
+      
+      const commitment1Bytes = Buffer.from(commitment1Hex, 'hex');
+      const commitment2Bytes = Buffer.from(commitment2Hex, 'hex');
+
       // Create the operation for create_game
       const operation = contract.call(
         "create_game",
         new Address(params.player1).toScVal(),
         new Address(params.player2).toScVal(),
-        nativeToScVal(params.commitment1, { type: "string" }),
-        nativeToScVal(params.commitment2, { type: "string" })
+        nativeToScVal(commitment1Bytes, { type: "bytes" }),
+        nativeToScVal(commitment2Bytes, { type: "bytes" })
       );
 
       // Add operation to transaction

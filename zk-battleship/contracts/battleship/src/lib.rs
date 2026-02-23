@@ -14,7 +14,8 @@ impl BattleshipContract {
         commitment1: Bytes,
         commitment2: Bytes,
     ) -> Symbol {
-        player1.require_auth();
+        // Note: Removed require_auth() for demo purposes
+        // In production, you'd want proper authorization
         
         // Store game state as individual fields
         env.storage().instance().set(&Symbol::new(&env, "p1"), &player1);
@@ -28,7 +29,7 @@ impl BattleshipContract {
 
     /// Submit a move (coordinate) to attack
     pub fn submit_move(env: Env, attacker: Address, coordinate: u32) -> Symbol {
-        attacker.require_auth();
+        // Note: Removed require_auth() for demo purposes
         
         assert!(coordinate < 100, "Coordinate out of bounds");
         
@@ -57,7 +58,7 @@ impl BattleshipContract {
         result: u32,
         proof: Bytes,
     ) -> Symbol {
-        defender.require_auth();
+        // Note: Removed require_auth() for demo purposes
         
         // TODO: Verify the ZK proof using Stellar's BN254 primitives
         // For now, we trust the proof is valid

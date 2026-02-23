@@ -1,6 +1,6 @@
 import { useState } from "react";
 import "./App.css";
-import { hashBoard, generateHitMissProof } from "./lib/zkProver";
+import { hashBoard, generateHitMissProof, generateSecureSalt } from "./lib/zkProver";
 import { useWallet } from "./hooks/useWallet";
 import { getContractService } from "./lib/soroban";
 import { ContractError } from "./lib/errors";
@@ -45,7 +45,7 @@ export default function App() {
   // Game data
   const [commitment, setCommitment] = useState<string>("");
   const [salt, setSalt] = useState<bigint>(0n);
-  const [enemySalt] = useState<bigint>(() => BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER)));
+  const [enemySalt] = useState<bigint>(() => generateSecureSalt());
   const [gameId, setGameId] = useState<string>("");
   const [myTurn, setMyTurn] = useState(true);
   const [stats, setStats] = useState({ hits: 0, misses: 0, sunk: 0, turns: 0 });
@@ -151,10 +151,10 @@ export default function App() {
       }
 
       log("// Generating salt...");
-      console.log("📋 [App] Generating salt...");
-      const randomSalt = BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER));
+      console.log("📋 [App] Generating cryptographically secure salt...");
+      const randomSalt = generateSecureSalt();
       setSalt(randomSalt);
-      console.log(`📋 [App] Salt generated: ${randomSalt}`);
+      console.log(`📋 [App] Salt generated: ${randomSalt.toString(16).slice(0, 16)}...`);
 
       log("// Hashing your board...");
       console.log("📋 [App] Hashing board...");

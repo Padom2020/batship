@@ -125,22 +125,43 @@ export class ContractService implements IContractService {
         commitment2,
       };
 
+      console.log('🔨 [ContractService] Building transaction...');
       const transactionEnvelope = await this.transactionBuilder.buildCreateGameTx(
         params,
         sourceAccount
       );
+      console.log('✅ [ContractService] Transaction built');
+
+      // Simulate the transaction to get resource requirements
+      console.log('🔮 [ContractService] Simulating transaction...');
+      const simulationResult = await this.rpcClient.simulateTransaction(transactionEnvelope);
+      console.log('✅ [ContractService] Simulation complete');
+
+      // Prepare the transaction with simulation results
+      console.log('⚙️ [ContractService] Preparing transaction with simulation results...');
+      const preparedTransaction = await this.transactionBuilder.prepareTransactionWithSimulation(
+        transactionEnvelope,
+        simulationResult
+      );
+      console.log('✅ [ContractService] Transaction prepared');
 
       // Sign the transaction with wallet
+      console.log('📝 [ContractService] Signing transaction...');
       const signedTransaction = await this.walletService.signTransaction(
-        transactionEnvelope,
+        preparedTransaction,
         this.config.networkPassphrase
       );
+      console.log('✅ [ContractService] Transaction signed, length:', signedTransaction.length);
 
       // Submit the signed transaction to RPC
+      console.log('📤 [ContractService] Submitting transaction to RPC...');
       const { txHash } = await this.rpcClient.submitTransaction(signedTransaction);
+      console.log('✅ [ContractService] Transaction submitted, hash:', txHash);
 
       // Poll for transaction confirmation
+      console.log('⏳ [ContractService] Polling for confirmation...');
       const status = await this.rpcClient.pollTransactionStatus(txHash);
+      console.log('✅ [ContractService] Transaction confirmed, status:', status.status);
 
       // Check if transaction was confirmed
       if (status.status === "failed") {

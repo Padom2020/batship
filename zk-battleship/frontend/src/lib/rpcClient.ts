@@ -13,6 +13,13 @@ import { TransactionResponse, PollingOptions, DEFAULT_POLLING_OPTIONS, AccountIn
  */
 export interface IRPCClient {
   /**
+   * Simulate a transaction to get resource requirements
+   * @param transaction - The unsigned transaction envelope (base64)
+   * @throws ContractError if simulation fails
+   */
+  simulateTransaction(transaction: string): Promise<any>;
+
+  /**
    * Submit a signed transaction to the RPC endpoint
    * @param signedTransaction - The signed transaction envelope (base64)
    * @throws ContractError if submission fails
@@ -75,6 +82,44 @@ export class RPCClient implements IRPCClient {
   }
 
   /**
+   * Simulate a transaction to get resource requirements
+   * Required for Soroban transactions before submission
+   * @param transaction - The unsigned transaction envelope (base64)
+   * @throws ContractError if simulation fails
+   */
+  async simulateTransaction(transaction: string): Promise<any> {
+    try {
+      console.log(`🔮 [RPCClient] Simulating transaction...`);
+      
+      const response = await this.makeRPCCall("simulateTransaction", {
+        transaction,
+      });
+
+      console.log(`📡 [RPCClient] Simulation response:`, response);
+
+      if (response.error) {
+        console.error(`❌ [RPCClient] Simulation error:`, response.error);
+        throw new Error(
+          `Simulation error: ${response.error.message || JSON.stringify(response.error)}`
+        );
+      }
+
+      if (!response.result) {
+        throw new Error("No result in simulation response");
+      }
+
+      console.log(`✅ [RPCClient] Simulation successful`);
+      return response.result;
+    } catch (error) {
+      throw createContractError(
+        ContractErrorType.TRANSACTION_BUILD_FAILED,
+        error,
+        "Failed to simulate transaction"
+      );
+    }
+  }
+
+  /**
    * Submit a signed transaction to the RPC endpoint
    * Implements retry logic with exponential backoff
    * @param signedTransaction - The signed transaction envelope (base64)
@@ -105,23 +150,39 @@ export class RPCClient implements IRPCClient {
         }
 
         // Make the RPC call
+        console.log(`📤 [RPCClient] Submitting transaction to RPC...`);
         const response = await this.makeRPCCall("sendTransaction", {
           transaction: signedTransaction,
         });
 
+        console.log(`📡 [RPCClient] Submit response:`, response);
+
         // Check for errors in response
         if (response.error) {
+          console.error(`❌ [RPCClient] Submit error:`, response.error);
           throw new Error(
             `RPC error: ${response.error.message || JSON.stringify(response.error)}`
           );
         }
 
+        // Check if transaction failed immediately
+        if (response.result?.status === "ERROR") {
+          console.error(`❌ [RPCClient] Transaction failed with error:`, response.result.errorResultXdr);
+          throw new Error(
+            `Transaction failed: ${response.result.errorResultXdr || 'Unknown error'}`
+          );
+        }
+
         // Extract transaction hash from response
         const txHash = response.result?.hash || response.result?.id;
+        console.log(`📋 [RPCClient] Extracted txHash:`, txHash);
+        
         if (!txHash) {
+          console.error(`❌ [RPCClient] No hash in response, full result:`, response.result);
           throw new Error("No transaction hash in RPC response");
         }
 
+        console.log(`✅ [RPCClient] Transaction submitted with hash: ${txHash}`);
         return { txHash };
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
@@ -174,10 +235,14 @@ export class RPCClient implements IRPCClient {
         hash: txHash,
       });
 
+      console.log(`📡 [RPCClient] RPC response for ${txHash.slice(0, 16)}:`, response);
+
       // Check for errors in response
       if (response.error) {
+        console.log(`⚠️ [RPCClient] RPC error:`, response.error);
         // 404 means transaction not found yet (still pending)
         if (response.error.code === -32603 || response.error.message?.includes("not found")) {
+          console.log(`⏳ [RPCClient] Transaction not found yet, still pending`);
           return {
             txHash,
             status: "pending",
@@ -193,6 +258,7 @@ export class RPCClient implements IRPCClient {
       // Parse transaction status from response
       const result = response.result;
       if (!result) {
+        console.log(`⏳ [RPCClient] No result yet, still pending`);
         return {
           txHash,
           status: "pending",
@@ -200,12 +266,18 @@ export class RPCClient implements IRPCClient {
         };
       }
 
+      console.log(`📊 [RPCClient] Transaction result:`, result);
+
       // Determine status based on response
       let status: "pending" | "confirmed" | "failed" = "pending";
       if (result.status === "SUCCESS" || result.status === "CONFIRMED") {
         status = "confirmed";
+        console.log(`✅ [RPCClient] Transaction confirmed`);
       } else if (result.status === "FAILED" || result.status === "ERROR") {
         status = "failed";
+        console.log(`❌ [RPCClient] Transaction failed`);
+      } else {
+        console.log(`⏳ [RPCClient] Transaction status: ${result.status}`);
       }
 
       return {
@@ -323,6 +395,7 @@ export class RPCClient implements IRPCClient {
         // Check timeout
         const elapsedMs = Date.now() - startTime;
         if (elapsedMs > timeoutMs) {
+          console.error(`❌ [RPCClient] Polling timeout after ${elapsedMs}ms, ${attempt} attempts`);
           throw new ContractError(
             ContractErrorType.CONFIRMATION_TIMEOUT,
             `Transaction confirmation timed out after ${elapsedMs}ms`,
@@ -331,10 +404,13 @@ export class RPCClient implements IRPCClient {
         }
 
         // Get transaction status
+        console.log(`🔍 [RPCClient] Polling attempt ${attempt + 1}/${maxAttempts} for tx ${txHash.slice(0, 16)}...`);
         lastStatus = await this.getTransactionStatus(txHash);
+        console.log(`📊 [RPCClient] Status: ${lastStatus.status}`);
 
         // If confirmed or failed, return immediately
         if (lastStatus.status === "confirmed" || lastStatus.status === "failed") {
+          console.log(`✅ [RPCClient] Transaction ${lastStatus.status} after ${attempt + 1} attempts`);
           return lastStatus;
         }
 

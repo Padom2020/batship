@@ -129,7 +129,10 @@ export class WalletService implements IWalletService {
       }
 
       // Check if wallet is connected
+      console.log('🔏 [WalletService] Checking wallet connection...');
       const connected = await isConnected();
+      console.log('🔏 [WalletService] Connection result:', connected);
+      
       if (!connected) {
         throw new ContractError(
           ContractErrorType.WALLET_NOT_CONNECTED,
@@ -138,40 +141,70 @@ export class WalletService implements IWalletService {
       }
 
       // Sign the transaction
+      console.log('🔏 [WalletService] Signing transaction...');
+      console.log('🔏 [WalletService] Transaction envelope length:', transactionEnvelope.length);
+      console.log('🔏 [WalletService] Network passphrase:', networkPassphrase);
+      
       const signedTxResponse = await signTransaction(transactionEnvelope, {
         networkPassphrase,
       });
 
+      // Log the raw response for debugging
+      console.log('🔏 [WalletService] Raw signedTxResponse type:', typeof signedTxResponse);
+      console.log('🔏 [WalletService] Raw signedTxResponse:', signedTxResponse);
+      
+      if (signedTxResponse && typeof signedTxResponse === 'object') {
+        console.log('🔏 [WalletService] Response keys:', Object.keys(signedTxResponse));
+        console.log('🔏 [WalletService] Response structure:', JSON.stringify(signedTxResponse, null, 2));
+      }
+
       // Handle both string and object responses from Freighter
       let signedTx: string;
       if (typeof signedTxResponse === "string") {
+        console.log('✅ [WalletService] Response is string, length:', (signedTxResponse as string).length);
         signedTx = signedTxResponse;
+      } else if (
+        signedTxResponse &&
+        typeof signedTxResponse === "object" &&
+        "signedTxXdr" in signedTxResponse
+      ) {
+        console.log('✅ [WalletService] Found signedTxXdr property');
+        signedTx = (signedTxResponse as any).signedTxXdr;
       } else if (
         signedTxResponse &&
         typeof signedTxResponse === "object" &&
         "signedTransaction" in signedTxResponse
       ) {
+        console.log('✅ [WalletService] Found signedTransaction property');
         signedTx = (signedTxResponse as any).signedTransaction;
       } else if (
         signedTxResponse &&
         typeof signedTxResponse === "object" &&
         "transaction" in signedTxResponse
       ) {
+        console.log('✅ [WalletService] Found transaction property');
         signedTx = (signedTxResponse as any).transaction;
       } else {
+        console.error('❌ [WalletService] Unknown response format');
+        console.error('❌ [WalletService] Response type:', typeof signedTxResponse);
+        console.error('❌ [WalletService] Response value:', signedTxResponse);
         throw new ContractError(
           ContractErrorType.SIGNING_FAILED,
-          "Wallet returned invalid signed transaction format"
+          `Wallet returned invalid signed transaction format. Type: ${typeof signedTxResponse}, Value: ${JSON.stringify(signedTxResponse)}`
         );
       }
 
       if (!signedTx || typeof signedTx !== "string") {
+        console.error('❌ [WalletService] signedTx validation failed');
+        console.error('❌ [WalletService] signedTx type:', typeof signedTx);
+        console.error('❌ [WalletService] signedTx value:', signedTx);
         throw new ContractError(
           ContractErrorType.SIGNING_FAILED,
-          "Wallet returned invalid signed transaction"
+          `Wallet returned invalid signed transaction. Type: ${typeof signedTx}`
         );
       }
 
+      console.log('✅ [WalletService] Transaction signed successfully, length:', signedTx.length);
       return signedTx;
     } catch (error) {
       // If it's already a ContractError, re-throw it
