@@ -1,11 +1,10 @@
 [build]
-  command = "npm run build"
+  command = "cd zk-battleship/frontend && npm install && npm run build"
   publish = "zk-battleship/frontend/dist"
-  base = "zk-battleship/frontend"
 
 [dev]
-  command = "npm run dev"
-  port = 3000
+  command = "cd zk-battleship/frontend && npm run dev"
+  port = 5173
 
 [[redirects]]
   from = "/*"
