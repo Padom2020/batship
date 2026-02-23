@@ -1,0 +1,24 @@
+{
+  "name": "zk-battleship",
+  "version": "0.1.0",
+  "description": "ZK Battleship - Trustless, zero-knowledge Battleship game on Stellar",
+  "private": true,
+  "scripts": {
+    "dev": "cd zk-battleship/frontend && npm run dev",
+    "build": "cd zk-battleship/frontend && npm run build",
+    "preview": "cd zk-battleship/frontend && npm run preview",
+    "test": "cd zk-battleship/frontend && npm run test",
+    "test:watch": "cd zk-battleship/frontend && npm run test:watch",
+    "install:all": "npm install && cd zk-battleship/frontend && npm install"
+  },
+  "keywords": [
+    "zk",
+    "battleship",
+    "stellar",
+    "soroban",
+    "noir",
+    "zero-knowledge"
+  ],
+  "author": "",
+  "license": "MIT"
+}
