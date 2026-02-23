@@ -4,6 +4,7 @@ import { hashBoard, generateHitMissProof } from "./lib/zkProver";
 import { useWallet } from "./hooks/useWallet";
 import { getContractService } from "./lib/soroban";
 import { ContractError } from "./lib/errors";
+import { getAddress } from "@stellar/freighter-api";
 
 interface Ship {
   id: number;
@@ -24,6 +25,12 @@ const COLS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 
 export default function App() {
   const wallet = useWallet();
+  console.log("🎮 [App] Component rendered with wallet state:", {
+    address: wallet.address,
+    isWalletAvailable: wallet.isWalletAvailable,
+    loading: wallet.loading,
+    error: wallet.error
+  });
 
   // Game state
   const [phase, setPhase] = useState<"setup" | "battle" | "over">("setup");
@@ -51,11 +58,20 @@ export default function App() {
   };
 
   const handleWalletConnect = async () => {
+    console.log("🔗 [App] Wallet connect button clicked");
+    console.log(`🔗 [App] Current wallet state:`, { 
+      address: wallet.address,
+      isWalletAvailable: wallet.isWalletAvailable,
+      loading: wallet.loading
+    });
+    
     try {
       await wallet.connect();
+      console.log(`🔗 [App] Wallet connected successfully`);
       log(`✓ Wallet connected: ${wallet.address?.slice(0, 10)}...`);
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : "Unknown error";
+      console.error("❌ [App] Wallet connection failed:", errorMsg);
       log(`✗ Wallet error: ${errorMsg}`);
       
       // Offer demo mode
@@ -104,40 +120,93 @@ export default function App() {
   };
 
   const handleCommitBoard = async () => {
+    console.log("📋 [App] handleCommitBoard called");
+    console.log(`📋 [App] Current wallet state:`, { 
+      address: wallet.address, 
+      isWalletAvailable: wallet.isWalletAvailable,
+      loading: wallet.loading,
+      error: wallet.error
+    });
+    
     setLoading(true);
+    let playerAddress: string | null = wallet.address;
+    
     try {
+      // Ensure wallet is connected before proceeding
+      if (!playerAddress && wallet.isWalletAvailable) {
+        console.log("📋 [App] Wallet available but not connected, attempting to connect...");
+        log("// Connecting wallet...");
+        try {
+          await wallet.connect();
+          console.log("📋 [App] Wallet connect() called");
+          
+          // Get fresh address from Freighter after connecting
+          const addressObj = await getAddress();
+          playerAddress = addressObj?.address || null;
+          console.log(`📋 [App] Fresh address from Freighter: ${playerAddress}`);
+        } catch (error) {
+          console.error("📋 [App] Wallet connection failed:", error);
+          log("✗ Wallet connection failed, falling back to demo mode");
+        }
+      }
+
       log("// Generating salt...");
+      console.log("📋 [App] Generating salt...");
       const randomSalt = BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER));
       setSalt(randomSalt);
+      console.log(`📋 [App] Salt generated: ${randomSalt}`);
 
       log("// Hashing your board...");
+      console.log("📋 [App] Hashing board...");
       const boardCommitment = await hashBoard(myBoard, randomSalt);
       const commitmentHex = boardCommitment.toString(16);
       setCommitment(commitmentHex);
+      console.log(`📋 [App] Board commitment: ${commitmentHex.slice(0, 16)}...`);
 
       // Generate the simulated enemy board now so we can hash it
       const generatedEnemyBoard = buildEnemyBoard();
       setEnemyBoard(generatedEnemyBoard);
+      console.log("📋 [App] Enemy board generated");
 
-      if (wallet.address) {
+      console.log(`📋 [App] Checking wallet before contract call:`, { 
+        playerAddress,
+        playerAddressExists: !!playerAddress
+      });
+
+      if (playerAddress) {
+        console.log(`📋 [App] Wallet address found: ${playerAddress}`);
         log("// Hashing enemy (simulated) board...");
+        console.log("📋 [App] Hashing enemy board...");
         const enemyBoardCommitment = await hashBoard(generatedEnemyBoard, enemySalt);
         const enemyCommitmentHex = enemyBoardCommitment.toString(16);
+        console.log(`📋 [App] Enemy commitment: ${enemyCommitmentHex.slice(0, 16)}...`);
 
         log("// Submitting both commitments to contract...");
+        console.log("📋 [App] Getting contract service...");
         try {
           const contractService = getContractService();
+          console.log("📋 [App] Contract service obtained");
+          
+          console.log(`📋 [App] Calling createGame with:`, {
+            player1: playerAddress,
+            player2: playerAddress,
+            commitment1: commitmentHex.slice(0, 16) + "...",
+            commitment2: enemyCommitmentHex.slice(0, 16) + "..."
+          });
+          
           const response = await contractService.createGame(
-            wallet.address,
-            wallet.address,
+            playerAddress,
+            playerAddress,
             commitmentHex,
             enemyCommitmentHex
           );
           
+          console.log(`📋 [App] createGame response:`, response);
           setGameId(response.gameId);
           log(`✓ Game created on-chain: ${response.gameId}`);
           log(`📝 Transaction: ${response.txHash.slice(0, 16)}...`);
         } catch (error) {
+          console.error("❌ [App] Contract call failed:", error);
           if (error instanceof ContractError) {
             log(`✗ Contract error: ${error.message}`);
           } else {
@@ -147,13 +216,16 @@ export default function App() {
           return;
         }
       } else {
+        console.log("⚠️ [App] No wallet address found, falling back to demo mode");
         log("// Demo mode - no wallet, skipping contract call");
         setGameId("demo_" + Date.now());
       }
 
       setPhase("battle");
       log("✓ Game started!");
+      console.log("📋 [App] Game phase changed to battle");
     } catch (error) {
+      console.error("❌ [App] handleCommitBoard error:", error);
       log(`✗ Error: ${error instanceof Error ? error.message : "Unknown error"}`);
     } finally {
       setLoading(false);
@@ -192,8 +264,22 @@ export default function App() {
   };
 
   const handleAttack = async (index: number) => {
-    if (!myTurn || enemyHits[index] !== null || phase !== "battle") return;
-    if (!wallet.address) return;
+    console.log(`⚔️ [App] handleAttack called for index ${index}`);
+    console.log(`⚔️ [App] Current wallet state:`, { 
+      address: wallet.address,
+      myTurn,
+      phase
+    });
+    
+    if (!myTurn || enemyHits[index] !== null || phase !== "battle") {
+      console.log(`⚔️ [App] Attack rejected - myTurn: ${myTurn}, already hit: ${enemyHits[index] !== null}, phase: ${phase}`);
+      return;
+    }
+    
+    if (!wallet.address) {
+      console.log("⚠️ [App] No wallet address, cannot attack");
+      return;
+    }
 
     setMyTurn(false);
     setLoading(true);
@@ -201,13 +287,17 @@ export default function App() {
     try {
       const coord = `${COLS[index % 10]}${Math.floor(index / 10) + 1}`;
       log(`>> Attack: ${coord}`);
+      console.log(`⚔️ [App] Attacking coordinate: ${coord}`);
 
       const isHit = enemyBoard[index] === 1;
+      console.log(`⚔️ [App] Attack result: ${isHit ? "HIT" : "MISS"}`);
+      
       const newHits = [...enemyHits];
       newHits[index] = isHit ? "hit" : "miss";
       setEnemyHits(newHits);
 
       log("// Generating ZK proof...");
+      console.log("⚔️ [App] Generating ZK proof...");
       const proof = await generateHitMissProof({
         board: enemyBoard,
         salt,
@@ -215,10 +305,13 @@ export default function App() {
         coordinate: index,
         result: isHit ? 1 : 0,
       });
+      console.log(`⚔️ [App] ZK proof generated`);
 
       log("// Submitting move to contract...");
+      console.log("⚔️ [App] Submitting move to contract...");
       try {
         const contractService = getContractService();
+        console.log(`⚔️ [App] Contract service obtained`);
         
         // Submit move to contract
         const moveResponse = await contractService.submitMove(
@@ -226,10 +319,12 @@ export default function App() {
           wallet.address,
           index
         );
+        console.log(`⚔️ [App] Move submitted:`, moveResponse);
         log(`✓ Move submitted: ${moveResponse.moveId}`);
         log(`📝 Transaction: ${moveResponse.txHash.slice(0, 16)}...`);
 
         log("// Verifying proof on-chain...");
+        console.log("⚔️ [App] Verifying proof on-chain...");
         // Verify the response with proof
         const verifyResponse = await contractService.verifyResponse(
           gameId,
@@ -238,6 +333,7 @@ export default function App() {
           isHit ? 1 : 0,
           proof.proof
         );
+        console.log(`⚔️ [App] Proof verification response:`, verifyResponse);
 
         if (verifyResponse.verified) {
           log(`✓ Proof verified on-chain`);
@@ -246,6 +342,7 @@ export default function App() {
           log(`✗ Proof verification failed`);
         }
       } catch (error) {
+        console.error("❌ [App] Contract call failed:", error);
         if (error instanceof ContractError) {
           log(`✗ Contract error: ${error.message}`);
         } else {

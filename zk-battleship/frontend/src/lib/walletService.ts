@@ -138,9 +138,32 @@ export class WalletService implements IWalletService {
       }
 
       // Sign the transaction
-      const signedTx = await signTransaction(transactionEnvelope, {
+      const signedTxResponse = await signTransaction(transactionEnvelope, {
         networkPassphrase,
       });
+
+      // Handle both string and object responses from Freighter
+      let signedTx: string;
+      if (typeof signedTxResponse === "string") {
+        signedTx = signedTxResponse;
+      } else if (
+        signedTxResponse &&
+        typeof signedTxResponse === "object" &&
+        "signedTransaction" in signedTxResponse
+      ) {
+        signedTx = (signedTxResponse as any).signedTransaction;
+      } else if (
+        signedTxResponse &&
+        typeof signedTxResponse === "object" &&
+        "transaction" in signedTxResponse
+      ) {
+        signedTx = (signedTxResponse as any).transaction;
+      } else {
+        throw new ContractError(
+          ContractErrorType.SIGNING_FAILED,
+          "Wallet returned invalid signed transaction format"
+        );
+      }
 
       if (!signedTx || typeof signedTx !== "string") {
         throw new ContractError(
