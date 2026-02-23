@@ -1,4 +1,5 @@
 [build]
+  base = "."
   command = "cd zk-battleship/frontend && npm install && npm run build"
   publish = "zk-battleship/frontend/dist"
 
